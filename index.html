@@ -168,6 +168,7 @@
       // Après chaque changement de modèle de carte, on remet le trajet et les cercles
       const reposer = () => this._couches.forEach(c => { try { c._poser(m); } catch (e) { /* style pas encore prêt */ } });
       m.on('style.load', reposer); m.on('load', reposer); m.on('idle', reposer);
+      m.on('style.load', () => { if (typeof surStyle3D === 'function') surStyle3D(m); });
       ['zoomend', 'moveend', 'movestart', 'zoomstart', 'dragstart', 'rotate', 'pitch', 'click'].forEach(t =>
         m.on(t, e => this.fire(t, { latlng: e.lngLat ? { lat: e.lngLat.lat, lng: e.lngLat.lng } : undefined, originalEvent: e.originalEvent })));
     }
@@ -185,7 +186,7 @@
       if (this._suivi) return this;
       const p = versLL(ll); if (!p) return this;
       this.fire('cadrage');
-      const opts = { center: [p.lng, p.lat], bearing: 0, pitch: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 } };
+      const opts = { center: [p.lng, p.lat], bearing: 0, pitch: (typeof pitchCarte === 'function' ? pitchCarte() : 0), padding: { top: 0, bottom: 0, left: 0, right: 0 } };
       if (z != null) opts.zoom = z;
       if (o.animate === false) this._m.jumpTo(opts); else this._m.easeTo({ ...opts, duration: 450 });
       return this;
@@ -203,10 +204,10 @@
       this._m.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
       // Une seule position (zone sans étendue) : on centre simplement dessus
       if (b.n - b.s < 1e-7 && b.e - b.w < 1e-7) {
-        this._m.easeTo({ center: [b.w, b.s], zoom: o.maxZoom || 17, bearing: 0, pitch: 0, duration: o.animate === false ? 0 : 600 });
+        this._m.easeTo({ center: [b.w, b.s], zoom: o.maxZoom || 17, bearing: 0, pitch: (typeof pitchCarte === 'function' ? pitchCarte() : 0), duration: o.animate === false ? 0 : 600 });
         return this;
       }
-      this._m.fitBounds(b._ml(), { padding: pad, maxZoom: o.maxZoom || 18, bearing: 0, pitch: 0, duration: o.animate === false ? 0 : 600 });
+      this._m.fitBounds(b._ml(), { padding: pad, maxZoom: o.maxZoom || 18, bearing: 0, pitch: (typeof pitchCarte === 'function' ? pitchCarte() : 0), duration: o.animate === false ? 0 : 600 });
       return this;
     }
     zoomIn() { this._m.zoomIn(); return this; }
@@ -801,12 +802,17 @@ const NYWELE = {
       raster: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', max: 16,
       etiquettes: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}' },
     detail: { nom: 'Détaillé', ic: 'fa-house-chimney', att: '© OpenStreetMap', raster: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', max: 19 },
-    satellite: { nom: 'Satellite + noms', ic: 'fa-satellite', att: 'Imagerie © Esri, Maxar · Noms © Esri, OpenStreetMap',
+    satellite: { nom: 'Satellite + noms', ic: 'fa-satellite', photo: true, att: 'Imagerie © Esri, Maxar · Noms © Esri, OpenStreetMap',
       raster: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', max: 19,
       etiquettes: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
         'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'], etiquettesMax: 19 },
     // Dessin animé : vraies données OpenStreetMap redessinées (bâtiments colorés, arbres, avenues, lieux illustrés, personnages)
     dessin: { nom: 'Dessin animé', ic: 'fa-palette', vecteur: 'dessin', att: '© OpenFreeMap © OpenStreetMap', raster: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', max: 19 },
+    // Réaliste 3D : la vraie photo satellite posée sur le relief, bâtiments en volume transparents calés sur les toits
+    realiste: { nom: 'Réaliste 3D', ic: 'fa-mountain-city', troisD: true, photo: true, att: 'Imagerie © Esri, Maxar · Noms © Esri, OpenStreetMap · © OpenFreeMap',
+      raster: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', max: 19,
+      etiquettes: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'], etiquettesMax: 19 },
     // Ville 3D : les vrais bâtiments en volume (style maquette d'architecte)
     ville3d: { nom: 'Ville 3D', ic: 'fa-cube', vecteur: 'ville3d', att: '© OpenFreeMap © OpenStreetMap', raster: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', max: 19 }
   },
@@ -1254,6 +1260,7 @@ function garderNoms(s) {
     if (l.type !== 'symbol') return;
     const y = l.layout = l.layout || {}, id = (l.id + ' ' + (l['source-layer'] || '')).toLowerCase();
     if (!y['text-field']) { y['icon-ignore-placement'] = true; return; }
+    y['text-transform'] = 'uppercase';
     if (y['icon-image']) { y['icon-optional'] = true; y['text-optional'] = false; }
     y['text-padding'] = 1;
     if (y['symbol-placement'] === 'line') { y['symbol-spacing'] = 160; y['text-max-angle'] = 60; y['text-keep-upright'] = true; }
@@ -1263,11 +1270,50 @@ function garderNoms(s) {
   });
   return s;
 }
+/* Cartes photo (Satellite, Réaliste 3D) : uniquement la vraie photo satellite, sans routes blanches ajoutées ;
+   les noms des avenues, quartiers et lieux connus sont dessinés par l'appli (en majuscules, lisibles sur la photo). */
+async function stylePhoto(f) {
+  if (!styleBase) { const r = await fetch(NYWELE.STYLE_VECTEUR); if (!r.ok) throw new Error('style'); styleBase = await r.json(); }
+  const src = 'openmaptiles';
+  if (!styleBase.sources || !styleBase.sources[src]) throw new Error('noms indisponibles');
+  const nom = ['coalesce', ['get', 'name:fr'], ['get', 'name:latin'], ['get', 'name']];
+  const classe = (...l) => ['match', ['get', 'class'], l, true, false];
+  const ecrit = (couleur = '#ffffff', halo = 1.7) => ({ 'text-color': couleur, 'text-halo-color': 'rgba(8,12,18,.88)', 'text-halo-width': halo, 'text-halo-blur': .4 });
+  const N = ['Noto Sans Regular'], G = ['Noto Sans Bold'];
+  return {
+    version: 8, glyphs: styleBase.glyphs,
+    sources: { fond: { type: 'raster', tiles: [f.raster], tileSize: 256, maxzoom: f.max || 19, attribution: f.att }, [src]: styleBase.sources[src] },
+    layers: [
+      { id: 'fond', type: 'raster', source: 'fond' },
+      { id: 'noms-eau', type: 'symbol', source: src, 'source-layer': 'water_name', minzoom: 10,
+        layout: { 'text-field': nom, 'text-font': N, 'text-size': 13, 'text-letter-spacing': .15, 'text-max-width': 8 }, paint: ecrit('#cfeaff') },
+      { id: 'noms-avenues', type: 'symbol', source: src, 'source-layer': 'transportation_name', minzoom: 13,
+        filter: ['!', classe('motorway', 'trunk', 'primary', 'secondary')],
+        layout: { 'text-field': nom, 'text-font': N, 'symbol-placement': 'line', 'text-size': ['interpolate', ['linear'], ['zoom'], 13, 10.5, 17, 13.5],
+          'text-letter-spacing': .06, 'symbol-spacing': 170, 'text-max-angle': 50, 'text-keep-upright': true }, paint: ecrit() },
+      { id: 'noms-grandes-avenues', type: 'symbol', source: src, 'source-layer': 'transportation_name', minzoom: 11,
+        filter: classe('motorway', 'trunk', 'primary', 'secondary'),
+        layout: { 'text-field': nom, 'text-font': G, 'symbol-placement': 'line', 'text-size': ['interpolate', ['linear'], ['zoom'], 11, 11, 17, 15],
+          'text-letter-spacing': .06, 'symbol-spacing': 200, 'text-max-angle': 50, 'text-keep-upright': true }, paint: ecrit('#fff6dc', 1.9) },
+      { id: 'noms-lieux', type: 'symbol', source: src, 'source-layer': 'poi', minzoom: 14,
+        layout: { 'symbol-sort-key': ['to-number', ['get', 'rank'], 99], 'text-field': nom, 'text-font': G, 'text-size': 12, 'text-max-width': 9, 'text-letter-spacing': .03 },
+        paint: ecrit('#ffe0a8') },
+      { id: 'noms-quartiers', type: 'symbol', source: src, 'source-layer': 'place', filter: classe('suburb', 'neighbourhood', 'quarter', 'village', 'hamlet'), minzoom: 11,
+        layout: { 'text-field': nom, 'text-font': G, 'text-size': ['interpolate', ['linear'], ['zoom'], 11, 12, 16, 16], 'text-letter-spacing': .12, 'text-max-width': 9 },
+        paint: ecrit('#ffffff', 2) },
+      { id: 'noms-villes', type: 'symbol', source: src, 'source-layer': 'place', filter: classe('city', 'town'), maxzoom: 14,
+        layout: { 'text-field': nom, 'text-font': G, 'text-size': ['interpolate', ['linear'], ['zoom'], 5, 13, 12, 20], 'text-letter-spacing': .08 }, paint: ecrit('#ffffff', 2.2) },
+      { id: 'noms-provinces', type: 'symbol', source: src, 'source-layer': 'place', filter: classe('state', 'province', 'country'), maxzoom: 8,
+        layout: { 'text-field': nom, 'text-font': G, 'text-size': 14, 'text-letter-spacing': .2 }, paint: ecrit('#ffffff', 2) }
+    ]
+  };
+}
 async function styleDe(nom) {
   if (STYLES_PRETS[nom]) return STYLES_PRETS[nom];
   const f = NYWELE.FONDS[nom] || NYWELE.FONDS.plan;
   let s;
   if (f.vecteur) { try { s = garderNoms(await styleVecteur(f.vecteur)); } catch (e) { console.warn('Carte vectorielle indisponible, images de secours', e); s = styleImages(f); } }
+  else if (f.photo) { try { s = garderNoms(await stylePhoto(f)); } catch (e) { console.warn('Noms indisponibles, étiquettes en images', e); s = styleImages(f); } }
   else s = styleImages(f);
   return (STYLES_PRETS[nom] = s);
 }
@@ -1284,7 +1330,7 @@ async function ajouterFond(carte, nom = fondChoisi) {
   if (!carte._surErreur) {
     carte._surErreur = true;
     carte._m.on('error', e => {
-      if (!e || !e.sourceId) return;
+      if (!e || !e.sourceId || /^nyw-/.test(e.sourceId)) return;
       if (++carte._erreursFond === 8 && carte._nomFond !== 'detail') { toast('Ce modèle de carte ne répond pas : carte détaillée utilisée.'); ajouterFond(carte, 'detail'); }
     });
     carte._m.on('data', e => { if (e && e.dataType === 'source' && e.tile) carte._erreursFond = 0; });
@@ -1350,6 +1396,7 @@ function boutonsCarte(bas = 330) {
   d.className = 'pile-droite masquable'; d.id = 'pile-carte'; d.style.bottom = bas + 'px';
   d.innerHTML = `<div class="zoom"><button aria-label="Zoomer" data-a="zoom_plus">+</button><button aria-label="Dézoomer" data-a="zoom_moins">−</button></div>
     <button class="rond boussole-btn" id="btn-boussole" aria-label="Orienter la carte selon mon téléphone" data-a="boussole"><svg class="aiguille" width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path d="M15 2 L20 15 H10 Z" fill="#e5484d"/><path d="M15 28 L10 15 H20 Z" fill="#1c2430"/><circle cx="15" cy="15" r="2.6" fill="#fff"/></svg></button>
+    <button class="rond btn-3d ${typeof VUE3D !== 'undefined' && VUE3D.actif ? 'actif' : ''}" id="btn-3d" data-a="vue3d" aria-label="Voir la carte en 3D">3D</button>
     <button class="rond" aria-label="Changer le modèle de carte" data-a="couches"><i class="fa-solid fa-layer-group"></i></button>
     <button class="rond" aria-label="Me localiser" data-a="recentrer"><i class="fa-solid fa-location-arrow"></i></button>`;
   document.body.appendChild(d);
@@ -1635,7 +1682,7 @@ function modeCarte(mode, discret = false) {
     } else {
       CAM.cible = null; CAM.zoom = null;
       if (Math.abs(m.getBearing()) > .3) { CAM.cap = 0; CAM.nord = true; } else CAM.cap = null;
-      CAM.pitch = 0; CAM.pad = { top: 0, bottom: 0, left: 0, right: 0 };
+      CAM.pitch = typeof pitchCarte === 'function' ? pitchCarte() : 0; CAM.pad = { top: 0, bottom: 0, left: 0, right: 0 };
       animerCamera();
     }
   }
@@ -2262,7 +2309,7 @@ function realisations(c, genre = K.genre) {
 }
 const rayonTxt = r => r < 1000 ? `${r} m` : `${r / 1000} km`;
 const nomCat = code => (K.categories.find(x => x.code === code) || {}).nom || NOMS_CATS[code] || code;
-const coiffeurDe = id => (K.autour || []).find(c => c.id === id);
+const coiffeurDe = id => (K.depuisSalon && K.salon && K.salon.coiffeurs || []).find(c => c.id === id) || (K.autour || []).find(c => c.id === id) || (K.salon && K.salon.coiffeurs || []).find(c => c.id === id);
 const prenomDe = nom => String(nom || 'ce coiffeur').trim().split(/\s+/)[0];
 
 async function apercuProches() {
@@ -2368,13 +2415,15 @@ function rendreCommande() {
       <div class="groupe" style="margin:4px 2px 8px">Quelle coiffure voulez-vous ?</div>
       <div class="choix-genre">${Object.entries(GENRES).map(([k, g]) => `<button class="tuile-genre" data-a="genre" data-v="${k}">
         <i class="fa-solid ${g.ic}"></i>${g.nom}<small>${k === 'dame' ? 'Femmes et filles' : 'Hommes et garçons'}</small></button>`).join('')}</div>
-      <p class="muted petit" style="margin:0 2px 4px">Nous vous montrons ensuite les coiffeurs les plus proches de vous : leur photo, leur tarif et leurs réalisations.</p>`;
+      <p class="muted petit" style="margin:0 2px 4px">Nous vous montrons ensuite les coiffeurs les plus proches de vous : leur photo, leur tarif et leurs réalisations.</p>
+      <button class="btn-salon" data-a="chercher_salon"><i class="fa-solid fa-shop"></i><span>Rechercher un salon<small>Trouvez un salon par son nom et ses coiffeurs libres</small></span></button>`;
     return;
   }
   $('#feuille').innerHTML = `${entete}
     <div class="bascule-genre" role="tablist">${Object.entries(GENRES).map(([k, g]) => `<button role="tab" aria-selected="${k === K.genre}" class="${k === K.genre ? 'actif' : ''}" data-a="genre" data-v="${k}"><i class="fa-solid ${g.ic}"></i> ${g.nom}</button>`).join('')}</div>
     ${carteListe()}
-    <p class="muted petit" id="aide-liste" style="margin:8px 2px 2px" ${K.autour && K.autour.length ? '' : 'hidden'}>Touchez un coiffeur pour voir son tarif et ses réalisations, puis commandez-le.</p>`;
+    <p class="muted petit" id="aide-liste" style="margin:8px 2px 2px" ${K.autour && K.autour.length ? '' : 'hidden'}>Touchez un coiffeur pour voir son tarif et ses réalisations, puis commandez-le.</p>
+    <button class="btn-salon" data-a="chercher_salon"><i class="fa-solid fa-shop"></i><span>Rechercher par salon<small>Le nom du salon, puis ses coiffeurs libres</small></span></button>`;
 }
 ACTIONS.genre = el => {
   if (K.genre === el.dataset.v) return;
@@ -2416,9 +2465,11 @@ function ouvrirFiche(id) {
       : `<p class="muted" style="margin:0 2px">Pas encore de réalisation « ${esc(g.nom)} » publiée.</p>`}
     <h3>La coiffure est pour</h3>
     <div class="choix-qui" id="choix-qui">${g.cats.map(k => `<button class="${k === K.cat ? 'actif' : ''}" data-a="qui" data-v="${k}"><i class="fa-solid ${ICONES_CATS[k]}"></i> ${esc(nomCat(k))}</button>`).join('')}</div>
+    ${blocLieu(c)}
     <button class="btn btn-jaune" data-a="commander_coiffeur" data-v="${c.id}"><i class="fa-solid fa-scissors"></i> Commander ${esc(prenomDe(c.nom))}</button>
-    <p class="muted petit centre" style="margin:8px 0 2px">Il reçoit votre commande et vient chez vous. Vous le suivez en direct.</p>
-    <button class="btn btn-lien" style="width:100%;color:var(--gris)" data-a="fermer_voile">Retour à la liste</button></section>`;
+    <p class="muted petit centre" id="texte-lieu" style="margin:8px 0 2px">${esc(texteLieu(c))}</p>
+    ${c.salon_id && K.salon ? `<button class="btn btn-lien" style="width:100%;color:var(--gris)" data-a="retour_salon">Retour au salon</button>`
+      : `<button class="btn btn-lien" style="width:100%;color:var(--gris)" data-a="fermer_voile">Retour à la liste</button>`}</section>`;
   v.onclick = ev => { if (ev.target === v) v.remove(); };
   document.body.appendChild(v);
   if (K.gps) itineraire({ lat: c.lat, lng: c.lng }, K.gps).then(it => { const e = $('#fiche-eta'); if (e && it && K.fiche === id) e.textContent = `à ${minutes(it.duree)} min de vous · ${km(it.distance)}`; }).catch(() => {});
@@ -2477,11 +2528,14 @@ ACTIONS.commander_coiffeur = el => tenter(async () => {
   const id = el.dataset.v, c = coiffeurDe(id), statut = el.dataset.s ? Number(el.dataset.s) : null;
   VOIX.deverrouiller();
   if (etatNotifications() === 'default') activerNotifications(true); // être prévenu quand le coiffeur arrive
+  // Une commande, c'est toujours le coiffeur qui vient chez le client (« Je vais au salon » ne crée pas de commande)
+  const salon = c && c.salon_id && K.salon && K.salon.salon.id === c.salon_id ? c.salon_id : null, auSalon = false;
   let pos = K.gps;
-  if (!pos || pos.precision > 60) pos = await positionPrecise(8000, 30).catch(() => K.gps);
-  if (!pos) throw new Error(K.erreurGps || 'Activez la localisation pour commander.');
-  const adresse = await adresseDe(pos.lat, pos.lng);
-  const cmd = await rpc('commander_coiffeur', { p_coiffeur: id, p_categorie: K.cat, p_lat: pos.lat, p_lng: pos.lng, p_adresse: adresse, p_statut: statut });
+  if (!auSalon && (!pos || pos.precision > 60)) pos = await positionPrecise(8000, 30).catch(() => K.gps);
+  if (!pos && !auSalon) throw new Error(K.erreurGps || 'Activez la localisation pour commander.');
+  const adresse = auSalon ? '' : await adresseDe(pos.lat, pos.lng);
+  const cmd = await rpc('commander_coiffeur', { p_coiffeur: id, p_categorie: K.cat, p_lat: pos ? pos.lat : null, p_lng: pos ? pos.lng : null, p_adresse: adresse, p_statut: statut,
+    p_lieu: auSalon ? 'salon' : 'domicile', p_salon: salon });
   fermerVis(); $('#voile')?.remove(); K.fiche = null; effacerApercu();
   K.commande = cmd;
   VOIX.dire(`Commande envoyée à ${prenomDe(c?.nom)}.`, true);
@@ -2505,12 +2559,16 @@ const personnesListe = p => Object.entries(p || {}).filter(([, n]) => n > 0).map
 
 function rendreCoiffeur() {
   const e = K.etat, c = e.coiffeur, arrive = e.statut === 'arrive';
-  const sous = arrive ? 'Votre coiffeur est arrivé' : K.it ? `Arrive dans ${minutes(K.it.duree)} min · ${km(K.it.distance)}` : 'En route vers vous';
+  const auSalon = e.lieu === 'salon' && e.salon;
+  const sous = auSalon ? (arrive ? 'Votre coiffeur vous attend au salon' : 'Rendez-vous au salon') : arrive ? 'Votre coiffeur est arrivé' : K.it ? `Arrive dans ${minutes(K.it.duree)} min · ${km(K.it.distance)}` : 'En route vers vous';
   $('#feuille').innerHTML = `<div class="poignee"></div>
     <div class="personne"><span class="photo" style="background-image:url('${urlPublique(c.photo)}')"></span>
       <div style="flex:1;min-width:0"><div class="nom coupe">${esc(c.nom)}</div><div class="sous" id="eta">${sous}</div>
       <div class="sous">${etoiles(c.note_moyenne)} <span class="note-txt">${texteNote(c.note_moyenne, c.nb_avis)} · ${c.nb_commandes} coiffure${c.nb_commandes > 1 ? 's' : ''}</span></div></div></div>
-    ${arrive ? '<div class="alerte jaune"><i class="fa-solid fa-bell"></i><div><b>Votre coiffeur est là</b><span>Ouvrez-lui la porte.</span></div></div>' : ''}
+    ${auSalon ? `<div class="bandeau-lieu"><i class="fa-solid fa-shop"></i><span>Coiffure <b>au salon « ${esc(e.salon.nom)} »</b>${e.salon.adresse ? ' · ' + esc(e.salon.adresse) : ''}</span></div>
+      <a class="btn btn-bleu" style="margin-bottom:10px" href="${lienItineraire(e.salon.lat, e.salon.lng)}" target="_blank" rel="noopener"><i class="fa-solid fa-diamond-turn-right"></i> Itinéraire vers le salon</a>` : ''}
+    ${arrive ? (auSalon ? '<div class="alerte jaune"><i class="fa-solid fa-bell"></i><div><b>Votre coiffeur est prêt</b><span>Il vous attend au salon.</span></div></div>'
+      : '<div class="alerte jaune"><i class="fa-solid fa-bell"></i><div><b>Votre coiffeur est là</b><span>Ouvrez-lui la porte.</span></div></div>') : ''}
     <div class="etiquettes">${personnesListe(e.personnes)}</div>
     <div class="duo" style="margin-bottom:10px">
       <a class="btn btn-gris" href="tel:+243${tel9(c.telephone)}"><i class="fa-solid fa-phone"></i> Appeler</a>
@@ -2557,7 +2615,7 @@ async function proposerNotation() {
   document.body.appendChild(v);
 }
 
-ACTIONS.nouvelle = () => { CMD.fermer(); K.noteEnvoyee = false; K.commande = null; K.etat = null; K.cat = null; K.fiche = null; nettoyerCarte(); K.autour = null; rendre(); if (K.gps) CARTE.setView([K.gps.lat, K.gps.lng], 16); apercuProches(); };
+ACTIONS.nouvelle = () => { CMD.fermer(); K.noteEnvoyee = false; K.lieu = 'domicile'; K.salon = null; K.depuisSalon = false; K.commande = null; K.etat = null; K.cat = null; K.fiche = null; nettoyerCarte(); K.autour = null; rendre(); if (K.gps) CARTE.setView([K.gps.lat, K.gps.lng], 16); apercuProches(); };
 ACTIONS.annuler = el => { if (confirm('Annuler votre commande ?')) tenter(async () => {
   await rpc('annuler_commande', { p_id: K.commande }); VOIX.dire('Commande annulée.', true);
   ACTIONS.nouvelle();
@@ -2589,7 +2647,7 @@ async function suivre() {
     else if (!K.posRoute || distanceM(K.posRoute, pos) > 30 || Date.now() - K.dernierCalcul > 30000) {
       const premier = !K.posRoute; K.posRoute = pos; K.dernierCalcul = Date.now();
       K.it = await K.route.dessiner(pos, client, { cadrer: premier, bulleSur: 'depart', marqueDe: K.marqueCoiffeur, marqueVers: K.marqueMoi });
-      const el = $('#eta'); if (el) el.textContent = `Arrive dans ${minutes(K.it.duree)} min · ${km(K.it.distance)}`;
+      const el = $('#eta'); if (el && !(K.etat && K.etat.lieu === 'salon')) el.textContent = `Arrive dans ${minutes(K.it.duree)} min · ${km(K.it.distance)}`;
       if (!K.annonceProche && K.it.distance < 300) { K.annonceProche = true; VOIX.dire('Votre coiffeur est tout près.'); }
     }
   }
@@ -2602,7 +2660,7 @@ function annoncer(e, avant) {
     setTimeout(() => VOIX.dire(`${e.coiffeur.nom.split(' ')[0]} a accepté votre commande et arrive${K.it ? ` dans ${minutes(K.it.duree)} minutes` : ''}.`, true), 1500);
   }
   if (e.statut === 'recherche' && avant === 'acceptee') { nettoyerCarte(); VOIX.dire('Le coiffeur s’est désisté. Nous cherchons un autre coiffeur.', true); }
-  if (e.statut === 'arrive') { bip(3); VOIX.dire('Votre coiffeur est arrivé.', true); }
+  if (e.statut === 'arrive') { bip(3); VOIX.dire(e.lieu === 'salon' ? 'Votre coiffeur vous attend au salon.' : 'Votre coiffeur est arrivé.', true); }
   if (e.statut === 'terminee') { nettoyerCarte(); VOIX.dire('Coiffure terminée. Merci d’avoir utilisé Nywele.', true); }
   if (e.statut === 'aucun') { nettoyerCarte(); VOIX.dire('Aucun coiffeur disponible pour le moment.', true); }
 }
@@ -2653,6 +2711,330 @@ async function majNonLus() {
   K.nonLus = n || 0;
 }
 const surNonLus = majNonLus;
+</script>
+<!-- ===== Nywele · vraie vue 3D : relief de toute la RDC + bâtiments réels en volume ===== -->
+<style>
+.rond.btn-3d { font: 800 17px/1 Inter, system-ui, sans-serif; letter-spacing: -.02em; color: var(--bleu); }
+.rond.btn-3d.actif { background: var(--bleu); color: #fff; box-shadow: 0 0 0 3px var(--jaune), 0 6px 18px rgba(28,36,48,.25); }
+</style>
+<script>
+/* Vue 3D (bouton « 3D » de la carte) — fonctionne sur toute la RDC :
+   - relief réel du terrain (données d'altitude mondiales gratuites) : montagnes du Kivu, Nyiragongo, plateaux du Katanga… ;
+   - bâtiments réels d'OpenStreetMap montés en volume, à leur hauteur quand elle est connue ;
+   - ciel à l'horizon, carte inclinée et rotation à deux doigts.
+   Marche avec tous les modèles de carte (Plan, Bleu nuit, Satellite…). Désactivée par défaut : plus de données et de batterie. */
+var VUE3D = (() => {
+  let actif = false;
+  try { actif = localStorage.getItem('nywele-3d') === '1'; } catch (_) {}
+  return {
+    actif, pitch: 58,
+    RELIEF: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
+    TUILES: 'https://tiles.openfreemap.org/planet',
+    SOURCES: ['nyw-relief', 'nyw-bat3d']
+  };
+})();
+function pitchCarte() { return VUE3D.actif ? VUE3D.pitch : 0; }
+function couleurs3D() {
+  const f = typeof fondChoisi !== 'undefined' ? fondChoisi : 'plan';
+  if (f === 'bleu') return { bat: '#2c3f5c', haut: '#3d5476', ciel: '#0b1220', horizon: '#26324a', ombre: '#000000', clair: '#4b6a99' };
+  // Réaliste : volumes clairs et transparents, on voit à travers les vrais toits de la photo satellite
+  if (f === 'realiste') return { bat: '#f4ede2', haut: '#ffffff', ciel: '#8cc8ff', horizon: '#e6f1fb', ombre: '#3a2a18', clair: '#ffffff', opacite: .5 };
+  if (f === 'satellite') return { bat: '#efe8dc', haut: '#ffffff', ciel: '#9fd0ff', horizon: '#eaf4ff', ombre: '#3a2a18', clair: '#ffffff', opacite: .82 };
+  if (f === 'dessin' || f === 'ville3d') return { bat: '#f3d6a8', haut: '#ffe9c7', ciel: '#a9d8ff', horizon: '#fff6e8', ombre: '#6b4a2a', clair: '#fff4e0' };
+  return { bat: '#dfe3e9', haut: '#f4f6f9', ciel: '#a9d4ff', horizon: '#f3f7fb', ombre: '#5b6b80', clair: '#ffffff' };
+}
+// Les couches « fausse 3D » du modèle Ville 3D (dessinées à plat) sont cachées quand la vraie 3D est active
+const estFausse3D = id => /^(mur-|toit-|bat-ombre)/.test(id);
+// sous les noms : premier calque de texte (cartes dessinées) ou premier calque d'étiquettes en images (satellite)
+function premierTexte(m) { const l = (m.getStyle().layers || []).find(x => x.type === 'symbol' || /^etq/.test(x.id)); return l && l.id; }
+function premiereRoute(m) { const l = (m.getStyle().layers || []).find(x => x.type === 'line' || x.type === 'symbol'); return l && l.id; }
+function appliquer3D(m) {
+  if (!m || !m.getStyle || !m.getStyle()) return;
+  const on = VUE3D.actif, c = couleurs3D();
+  try {
+    (m.getStyle().layers || []).forEach(l => { if (estFausse3D(l.id)) m.setLayoutProperty(l.id, 'visibility', on ? 'none' : 'visible'); });
+    if (!on) {
+      if (m.getTerrain && m.getTerrain()) m.setTerrain(null);
+      ['nyw-bat3d', 'nyw-ombre'].forEach(id => m.getLayer(id) && m.removeLayer(id));
+      return;
+    }
+    // 1. Relief du terrain
+    if (!m.getSource('nyw-relief')) m.addSource('nyw-relief', { type: 'raster-dem', tiles: [VUE3D.RELIEF], encoding: 'terrarium', tileSize: 256, maxzoom: 14,
+      attribution: 'Relief © Mapzen, AWS Terrain Tiles' });
+    if (m.setTerrain) m.setTerrain({ source: 'nyw-relief', exaggeration: 1.35 });
+    // ombrage des collines (sous les routes, sauf en satellite où la photo montre déjà le relief)
+    if (!m.getLayer('nyw-ombre') && (typeof fondChoisi === 'undefined' || !/^(satellite|realiste)$/.test(fondChoisi))) m.addLayer({ id: 'nyw-ombre', type: 'hillshade', source: 'nyw-relief', maxzoom: 15.5,
+      paint: { 'hillshade-exaggeration': .35, 'hillshade-shadow-color': c.ombre, 'hillshade-highlight-color': c.clair, 'hillshade-accent-color': c.ombre } }, premiereRoute(m));
+    // 2. Bâtiments réels en volume (OpenStreetMap) — pas sur les cartes photo : on garde la vraie photo seule
+    const photo = typeof fondChoisi !== 'undefined' && !!(NYWELE.FONDS[fondChoisi] || {}).photo;
+    if (photo) { if (m.getLayer('nyw-bat3d')) m.removeLayer('nyw-bat3d'); } else {
+    const src = m.getSource('openmaptiles') ? 'openmaptiles' : 'nyw-bat3d';
+    if (src === 'nyw-bat3d' && !m.getSource('nyw-bat3d')) m.addSource('nyw-bat3d', { type: 'vector', url: VUE3D.TUILES, attribution: '© OpenFreeMap © OpenStreetMap' });
+    if (!m.getLayer('nyw-bat3d')) m.addLayer({ id: 'nyw-bat3d', type: 'fill-extrusion', source: src, 'source-layer': 'building', minzoom: 14,
+      filter: ['!=', ['get', 'hide_3d'], true],
+      paint: {
+        'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 6], 0, c.bat, 30, c.haut],
+        // le bâtiment « pousse » en zoomant : à plat au zoom 14, à sa vraie hauteur au zoom 15.5
+        'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 14, 0, 15.5, ['coalesce', ['get', 'render_height'], 6]],
+        'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], 14, 0, 15.5, ['coalesce', ['get', 'render_min_height'], 0]],
+        'fill-extrusion-opacity': c.opacite || .92, 'fill-extrusion-vertical-gradient': true
+      } }, premierTexte(m));
+    }
+    // 3. Ciel à l'horizon
+    if (m.setSky) m.setSky({ 'sky-color': c.ciel, 'horizon-color': c.horizon, 'fog-color': c.horizon, 'sky-horizon-blend': .5, 'horizon-fog-blend': .6, 'fog-ground-blend': .7, 'atmosphere-blend': .6 });
+  } catch (e) { console.warn('Vue 3D', e); }
+}
+function majBouton3D() {
+  const b = document.getElementById('btn-3d'); if (!b) return;
+  b.classList.toggle('actif', VUE3D.actif); b.setAttribute('aria-pressed', String(VUE3D.actif));
+  b.setAttribute('aria-label', VUE3D.actif ? 'Revenir à la carte à plat' : 'Voir la carte en 3D');
+}
+function gestes3D(m) {
+  if (!m) return;
+  try {
+    if (VUE3D.actif) { m.touchZoomRotate.enableRotation(); m.dragRotate && m.dragRotate.enable(); m.touchPitch && m.touchPitch.enable(); }
+    else { m.touchZoomRotate.disableRotation(); m.dragRotate && m.dragRotate.disable(); m.touchPitch && m.touchPitch.disable(); }
+  } catch (_) {}
+}
+function basculer3D(on) {
+  VUE3D.actif = !!on;
+  try { localStorage.setItem('nywele-3d', on ? '1' : '0'); } catch (_) {}
+  majBouton3D();
+  (typeof CARTES !== 'undefined' ? [...CARTES] : []).forEach(c => {
+    const m = c && c._m; if (!m) return;
+    appliquer3D(m); gestes3D(m);
+    const suivi = typeof BOUSSOLE !== 'undefined' && BOUSSOLE.mode === 'suivre';
+    if (!suivi) m.easeTo(on ? { pitch: VUE3D.pitch, duration: 900 } : { pitch: 0, bearing: 0, duration: 700 });
+  });
+  if (typeof toast === 'function') toast(on ? 'Carte en 3D : relief et bâtiments réels. Tournez avec deux doigts.' : 'Carte à plat');
+}
+// Appelé à chaque nouveau modèle de carte (et au lancement si la 3D était choisie)
+const fondEn3D = () => typeof fondChoisi !== 'undefined' && !!(NYWELE.FONDS[fondChoisi] || {}).troisD;
+function surStyle3D(m) {
+  // le modèle « Réaliste 3D » est toujours en 3D
+  if (fondEn3D() && !VUE3D.actif) { VUE3D.actif = true; try { localStorage.setItem('nywele-3d', '1'); } catch (_) {} majBouton3D(); }
+  appliquer3D(m); gestes3D(m);
+  if (VUE3D.actif && !m._pitch3D) { m._pitch3D = true; if (m.getPitch() < 5 && !(typeof BOUSSOLE !== 'undefined' && BOUSSOLE.mode === 'suivre')) m.easeTo({ pitch: VUE3D.pitch, duration: 0 }); }
+}
+ACTIONS.vue3d = () => basculer3D(!VUE3D.actif);
+// Choisir « Réaliste 3D » allume la 3D ; le quitter laisse le choix 3D tel quel
+const choisirFondAvant3D = ACTIONS.choisir_fond;
+ACTIONS.choisir_fond = el => {
+  const veut3D = !!(NYWELE.FONDS[el.dataset.v] || {}).troisD;
+  if (veut3D && !VUE3D.actif) { VUE3D.actif = true; try { localStorage.setItem('nywele-3d', '1'); } catch (_) {} majBouton3D();
+    CARTES.forEach(c => c && c._m && c._m.easeTo({ pitch: VUE3D.pitch, duration: 900 })); }
+  choisirFondAvant3D(el);
+  if (veut3D) toast('Réaliste 3D : la vraie photo satellite sur le relief. Tournez avec deux doigts.');
+};
+majBouton3D();
+</script>
+<!-- ===== Nywele · recherche par salon : nom du salon → fiche du salon → coiffeurs libres → commander (chez moi ou au salon) ===== -->
+<style>
+.btn-salon { display: flex; align-items: center; gap: 12px; width: 100%; margin: 6px 0 8px; padding: 13px 14px; border-radius: 16px; border: 2px dashed #d5dbe3; background: #fff; color: var(--bleu); font: inherit; font-weight: 700; font-size: 16.5px; text-align: left; }
+.btn-salon i { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 12px; background: var(--bleu); color: var(--jaune); font-size: 18px; }
+.btn-salon small { display: block; font-weight: 500; font-size: 13.5px; color: var(--gris); }
+.recherche-salon { position: relative; margin: 4px 0 12px; }
+.recherche-salon input { width: 100%; box-sizing: border-box; font: inherit; font-size: 18px; padding: 15px 16px 15px 46px; border-radius: 16px; border: 2px solid #e4e7ec; background: #f7f8fa; color: var(--bleu); }
+.recherche-salon input:focus { outline: none; border-color: var(--jaune); background: #fff; }
+.recherche-salon i { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); color: var(--gris); font-size: 18px; }
+.res-salon { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 4px; border: 0; border-bottom: 1px solid #eef1f4; background: none; text-align: left; font: inherit; color: var(--bleu); }
+.res-salon:last-child { border-bottom: 0; }
+.res-salon .ic-salon, .salon-haut .ic-salon { width: 50px; height: 50px; flex: none; border-radius: 15px; display: grid; place-items: center; background: var(--bleu); color: var(--jaune); font-size: 22px; }
+.res-salon b { display: block; font-size: 17px; }
+.res-salon small { display: block; color: var(--gris); font-size: 13.5px; line-height: 1.35; }
+.res-salon .dist { margin-left: auto; flex: none; font-weight: 700; font-size: 14px; color: var(--bleu); background: #f1f3f6; border-radius: 10px; padding: 5px 9px; }
+.salon-haut { display: flex; gap: 14px; align-items: center; margin-bottom: 10px; }
+.salon-haut h2 { margin: 0; font-size: 24px; line-height: 1.15; }
+.salon-haut small { display: block; color: var(--gris); font-size: 14px; margin-top: 3px; }
+.coiffeur-salon { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 4px; border: 0; border-bottom: 1px solid #eef1f4; background: none; text-align: left; font: inherit; color: var(--bleu); }
+.coiffeur-salon b { display: block; font-size: 17px; }
+.coiffeur-salon small { display: block; color: var(--gris); font-size: 13.5px; }
+.coiffeur-salon .libre { margin-left: auto; flex: none; font-size: 13px; font-weight: 700; color: #137a35; background: #e3f6e9; border-radius: 999px; padding: 4px 10px; }
+.choix-lieu { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 12px; }
+.choix-lieu button { min-height: 60px; border-radius: 14px; border: 2px solid transparent; background: #f4f6f9; color: var(--bleu); font: inherit; font-weight: 700; font-size: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 8px 6px; }
+.choix-lieu button small { font-weight: 500; font-size: 12.5px; color: var(--gris); text-align: center; }
+.choix-lieu button.actif { border-color: var(--jaune); background: var(--jaune-clair); }
+.repere-salon { display: flex; flex-direction: column; align-items: center; transform: translate(-50%, -100%); cursor: pointer; }
+.repere-salon .pastille { width: 42px; height: 42px; border-radius: 14px; background: var(--bleu); color: var(--jaune); display: grid; place-items: center; font-size: 19px;
+  border: 3px solid #fff; box-shadow: 0 4px 12px rgba(0,0,0,.3); }
+.repere-salon .pointe { width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-top: 9px solid #fff; margin-top: -1px; }
+.repere-salon .nom-repere { margin-top: 2px; max-width: 130px; padding: 2px 8px; border-radius: 8px; background: rgba(28,36,48,.9); color: #fff; font: 700 11.5px/1.3 Inter, sans-serif;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; letter-spacing: .02em; }
+.aller-salon .grand { font-size: 46px; color: var(--jaune); }
+.bandeau-lieu { display: flex; gap: 10px; align-items: center; background: var(--bleu); color: #fff; border-radius: 14px; padding: 11px 13px; margin-bottom: 10px; font-size: 15px; }
+.bandeau-lieu i { color: var(--jaune); font-size: 20px; }
+</style>
+<script>
+/* --------------------------------------------------------------------------------------------
+   Recherche par salon (client)
+   Le client tape le nom d'un salon ; il voit le salon (propriétaire, adresse, distance) et ses coiffeurs LIBRES :
+   en ligne en ce moment, sans commande en cours, avec assez d'argent sur leur compte Nywele. Il consulte un coiffeur
+   (réalisations, tarif) puis commande, en choisissant « chez moi » ou « au salon ».
+   -------------------------------------------------------------------------------------------- */
+const lienItineraire = (lat, lng) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
+const metres = (a, b) => { const R = 6371000, r = x => x * Math.PI / 180, dLa = r(b.lat - a.lat), dLo = r(b.lng - a.lng);
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLo / 2) ** 2; return Math.round(2 * R * Math.asin(Math.sqrt(h))); };
+K.salon = null; K.lieu = 'domicile';
+let rechercheSalonT = 0, rechercheSalonN = 0;
+
+ACTIONS.chercher_salon = () => {
+  $('#voile')?.remove();
+  const v = document.createElement('div'); v.className = 'voile'; v.id = 'voile';
+  v.innerHTML = `<section class="feuille" role="dialog" aria-label="Rechercher un salon" style="max-height:92vh;overflow-y:auto"><div class="poignee"></div>
+    <h2 style="margin:0 0 4px;font-size:25px">Rechercher un salon</h2>
+    <p class="muted" style="margin:0 0 10px">Tapez le nom du salon de coiffure.</p>
+    <div class="recherche-salon"><i class="fa-solid fa-magnifying-glass"></i><input id="q-salon" type="search" placeholder="Nom du salon" autocomplete="off" enterkeyhint="search"></div>
+    <div id="res-salons"><p class="muted petit" style="margin:0 2px">Au moins 2 lettres.</p></div>
+    <button class="btn btn-lien" style="width:100%;color:var(--gris)" data-a="fermer_voile">Fermer</button></section>`;
+  v.onclick = ev => { if (ev.target === v) v.remove(); };
+  document.body.appendChild(v);
+  const q = $('#q-salon');
+  q.oninput = () => { clearTimeout(rechercheSalonT); rechercheSalonT = setTimeout(() => chercherSalons(q.value), 300); };
+  setTimeout(() => q.focus(), 250);
+};
+async function chercherSalons(texte) {
+  const z = $('#res-salons'); if (!z) return;
+  texte = texte.trim();
+  if (texte.length < 2) { z.innerHTML = '<p class="muted petit" style="margin:0 2px">Au moins 2 lettres.</p>'; return; }
+  const n = ++rechercheSalonN;
+  z.innerHTML = '<p class="muted" style="margin:6px 2px"><span class="spin" style="width:16px;height:16px;vertical-align:-3px"></span> Recherche…</p>';
+  let l;
+  try { l = await rpc('rechercher_salons', { p_texte: texte, p_lat: K.gps ? K.gps.lat : null, p_lng: K.gps ? K.gps.lng : null }); }
+  catch (e) { if (n === rechercheSalonN && $('#res-salons')) $('#res-salons').innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
+  if (n !== rechercheSalonN || !$('#res-salons')) return;
+  $('#res-salons').innerHTML = !l.length ? `<p class="muted" style="margin:6px 2px">Aucun salon ne s’appelle « ${esc(texte)} ». Vérifiez l’orthographe.</p>`
+    : l.map(s => `<button class="res-salon" data-a="ouvrir_salon" data-v="${s.id}"><span class="ic-salon"><i class="fa-solid fa-shop"></i></span>
+        <span style="min-width:0"><b class="coupe">${esc(s.nom)}</b><small class="coupe">${esc(s.adresse || 'Adresse sur la carte')}</small>
+        <small>${genresSalon(s.sert)} · ${s.nb_coiffeurs} coiffeur${s.nb_coiffeurs > 1 ? 's' : ''}</small></span>
+        ${s.distance_m != null ? `<span class="dist">${km(s.distance_m)}</span>` : ''}</button>`).join('');
+}
+const genresSalon = sert => (sert || []).length === 2 ? 'Femmes et hommes' : (sert || [])[0] === 'dame' ? 'Femmes' : 'Hommes';
+
+ACTIONS.ouvrir_salon = el => ouvrirSalon(Number(el.dataset.v));
+ACTIONS.genre_salon = el => { if (K.salon) ouvrirSalon(K.salon.salon.id, el.dataset.v); };
+async function ouvrirSalon(id, genre) {
+  if (K.commande) return;
+  await tenter(async () => {
+    // le genre : celui choisi par le client s'il est servi par le salon, sinon le premier du salon
+    const essai = genre || K.genre;
+    let f = await rpc('salon_fiche', { p_id: id, p_genre: essai || null });
+    if (!f) throw new Error('Ce salon n’est plus disponible.');
+    let g = essai && f.salon.sert.includes(essai) ? essai : f.salon.sert[0];
+    if (g !== essai) f = await rpc('salon_fiche', { p_id: id, p_genre: g });
+    if (K.genre !== g) { K.genre = g; K.rayon = RAYONS[0]; K.autour = null; K.erreurListe = null; effacerApercu(); rendreCommande(); apercuProches(); }
+    const s = f.salon, pos = { lat: s.lat, lng: s.lng };
+    // libres maintenant : en ligne en direct et pas occupés (si le direct répond), sinon d'après le serveur
+    const direct = DIRECT.pret;
+    const libres = f.coiffeurs.filter(c => direct ? (DIRECT.positions.has(c.id) && !DIRECT.positions.get(c.id).occupe) : c.en_ligne)
+      .map(c => { const d = DIRECT.positions.get(c.id); const p = d ? { lat: d.lat, lng: d.lng } : pos;
+        return { ...c, lat: p.lat, lng: p.lng, distance_m: K.gps ? metres(K.gps, p) : null }; });
+    K.salon = { salon: s, coiffeurs: libres, genre: g };
+    K.lieu = 'domicile';
+    rendreSalon();
+  });
+}
+function rendreSalon() {
+  const { salon: s, coiffeurs: l, genre } = K.salon;
+  $('#voile')?.remove();
+  const v = document.createElement('div'); v.className = 'voile'; v.id = 'voile';
+  v.innerHTML = `<section class="feuille" role="dialog" aria-label="${esc(s.nom)}" style="max-height:94vh;overflow-y:auto"><div class="poignee"></div>
+    <div class="salon-haut"><span class="ic-salon"><i class="fa-solid fa-shop"></i></span>
+      <div style="min-width:0"><h2>${esc(s.nom)}</h2><small><i class="fa-solid fa-user-tie"></i> ${esc(s.proprietaire_nom)}</small></div></div>
+    <div class="ligne"><span class="ic"><i class="fa-solid fa-map-pin"></i></span><span class="txt">${esc(s.adresse || 'Adresse sur la carte')}
+      <small>${K.gps ? `à ${km(metres(K.gps, s))} de vous` : 'Adresse du salon'}</small></span></div>
+    <div class="ligne"><span class="ic"><i class="fa-solid fa-scissors"></i></span><span class="txt">${genresSalon(s.sert)}<small>${s.nb_coiffeurs} coiffeur${s.nb_coiffeurs > 1 ? 's' : ''} dans ce salon</small></span></div>
+    <div class="duo" style="margin:6px 0 4px">
+      <a class="btn btn-gris" href="${lienItineraire(s.lat, s.lng)}" target="_blank" rel="noopener"><i class="fa-solid fa-diamond-turn-right"></i> Itinéraire</a>
+      <button class="btn btn-gris" data-a="salon_sur_carte"><i class="fa-solid fa-map-location-dot"></i> Sur la carte</button></div>
+    ${s.sert.length === 2 ? `<div class="bascule-genre" role="tablist" style="margin-top:12px">${Object.entries(GENRES).map(([k, g]) => `<button role="tab" aria-selected="${k === genre}" class="${k === genre ? 'actif' : ''}" data-a="genre_salon" data-v="${k}"><i class="fa-solid ${g.ic}"></i> ${g.nom}</button>`).join('')}</div>` : ''}
+    <h3>Coiffeurs libres maintenant${l.length ? ` (${l.length})` : ''}</h3>
+    ${l.length ? l.map(c => `<button class="coiffeur-salon" data-a="voir_coiffeur_salon" data-v="${c.id}">${avatar(c.photo, 54, 'fa-scissors')}
+        <span style="min-width:0"><b class="coupe">${esc(c.nom)}</b><small>${etoiles(c.note_moyenne, 13)} ${texteNote(c.note_moyenne, c.nb_avis)}</small>
+        <small>${realisations(c).length} réalisation${realisations(c).length > 1 ? 's' : ''} ${esc(GENRES[genre].nom.toLowerCase())}</small></span>
+        <span class="libre">Libre</span></button>`).join('')
+      : `<p class="muted" style="margin:0 2px">Aucun coiffeur de ce salon n’est libre pour le moment${s.sert.length === 2 ? ' pour ce genre' : ''}. Réessayez un peu plus tard.</p>`}
+    <button class="btn btn-lien" style="width:100%;color:var(--gris);margin-top:8px" data-a="fermer_voile">Fermer</button></section>`;
+  v.onclick = ev => { if (ev.target === v) v.remove(); };
+  document.body.appendChild(v);
+}
+ACTIONS.salon_sur_carte = () => {
+  if (!K.salon || !CARTE) return; const s = K.salon.salon;
+  $('#voile')?.remove();
+  try { CARTE._m.flyTo({ center: [s.lng, s.lat], zoom: 17 }); } catch (e) {}
+  toast(`Salon « ${s.nom} » · ${s.adresse || ''}`);
+};
+// Fiche d'un coiffeur du salon : où se faire coiffer ?
+const salonDe = c => c && c.salon_id && K.salon && K.salon.salon.id === c.salon_id ? K.salon.salon : null;
+function blocLieu(c) {
+  if (!salonDe(c) || !K.salon.salon.abonne) return '';
+  const s = K.salon.salon;
+  return `<h3>Où voulez-vous être coiffé ?</h3>
+    <div class="choix-lieu" id="choix-lieu">
+      <button class="${K.lieu !== 'salon' ? 'actif' : ''}" data-a="lieu" data-v="domicile"><span><i class="fa-solid fa-house"></i> Chez moi</span><small>Le coiffeur vient chez vous</small></button>
+      <button class="${K.lieu === 'salon' ? 'actif' : ''}" data-a="lieu" data-v="salon"><span><i class="fa-solid fa-shop"></i> Je vais au salon</span><small class="coupe" style="max-width:100%">${esc(s.nom)}</small></button></div>`;
+}
+const auSalon = c => !!(salonDe(c) && K.salon.salon.abonne && K.lieu === 'salon');
+const texteLieu = c => auSalon(c)
+  ? `Pas de commande : rendez-vous directement au salon « ${K.salon.salon.nom} » et demandez ${prenomDe(c.nom)}.`
+  : 'Il reçoit votre commande et vient chez vous. Vous le suivez en direct.';
+const texteBouton = c => auSalon(c) ? `<i class="fa-solid fa-diamond-turn-right"></i> Aller au salon` : `<i class="fa-solid fa-scissors"></i> Commander ${esc(prenomDe(c.nom))}`;
+// Une fiche ouverte depuis le salon garde le lien avec ce salon (choix « chez moi » ou « au salon »)
+ACTIONS.voir_coiffeur_salon = el => { K.depuisSalon = true; ouvrirFiche(el.dataset.v); };
+const voirCoiffeurAvantSalon = ACTIONS.voir_coiffeur;
+ACTIONS.voir_coiffeur = el => { K.depuisSalon = false; voirCoiffeurAvantSalon(el); };
+ACTIONS.retour_salon = () => { if (K.salon) rendreSalon(); else $('#voile')?.remove(); };
+ACTIONS.lieu = el => {
+  K.lieu = el.dataset.v === 'salon' ? 'salon' : 'domicile';
+  document.querySelectorAll('#choix-lieu button').forEach(b => b.classList.toggle('actif', b === el));
+  const c = coiffeurDe(K.fiche);
+  const t = $('#texte-lieu'); if (t) t.textContent = texteLieu(c);
+  const b = document.querySelector('.fiche [data-a=commander_coiffeur]'); if (b && c) b.innerHTML = texteBouton(c);
+};
+// « Je vais au salon » : pas de commande, pas de position du coiffeur ; on montre le salon et le chemin jusqu'à lui
+const commanderAvantSalon = ACTIONS.commander_coiffeur;
+ACTIONS.commander_coiffeur = el => { const c = coiffeurDe(el.dataset.v); if (auSalon(c)) return allerAuSalon(c); return commanderAvantSalon(el); };
+function allerAuSalon(c) {
+  const s = K.salon.salon;
+  $('#voile')?.remove(); K.fiche = null;
+  const v = document.createElement('div'); v.className = 'voile'; v.id = 'voile';
+  v.innerHTML = `<section class="feuille aller-salon" role="dialog" aria-label="Aller au salon"><div class="poignee"></div>
+    <div class="centre"><i class="grand fa-solid fa-shop"></i><h2 style="margin:6px 0 4px">${esc(s.nom)}</h2>
+      <p class="muted" style="margin:0">${esc(s.adresse || '')}${K.gps ? ` · à ${km(metres(K.gps, s))} de vous` : ''}</p></div>
+    <div class="ligne" style="margin-top:12px"><span class="ic"><i class="fa-solid fa-scissors"></i></span><span class="txt">Demandez <b>${esc(c.nom)}</b><small>Coiffeur du salon</small></span></div>
+    <p class="muted petit" style="margin:6px 2px 12px">Ce n’est pas une commande : présentez-vous au salon, le prix se convient sur place.</p>
+    <a class="btn btn-jaune" href="${lienItineraire(s.lat, s.lng)}" target="_blank" rel="noopener"><i class="fa-solid fa-diamond-turn-right"></i> Itinéraire vers le salon</a>
+    <button class="btn btn-gris" style="margin-top:8px" data-a="salon_sur_carte"><i class="fa-solid fa-map-location-dot"></i> Voir le salon sur la carte</button>
+    <button class="btn btn-lien" style="width:100%;color:var(--gris)" data-a="retour_salon">Retour au salon</button></section>`;
+  v.onclick = ev => { if (ev.target === v) v.remove(); };
+  document.body.appendChild(v);
+  VOIX.dire(`Rendez-vous au salon ${s.nom}.`);
+}
+
+/* ---------- Salons abonnés sur la carte (repère boutique à leur position) ---------- */
+const SALONS = { marques: new Map(), dernier: null, t: 0 };
+function repereSalon(s) {
+  return L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="repere-salon" title="${esc(s.nom)}"><span class="pastille"><i class="fa-solid fa-shop"></i></span><span class="pointe"></span><span class="nom-repere">${esc(s.nom)}</span></div>` });
+}
+async function salonsSurCarte(force = false) {
+  if (typeof CARTE === 'undefined' || !CARTE) return;
+  if (K.commande) { SALONS.marques.forEach(m => m.remove()); SALONS.marques.clear(); SALONS.dernier = null; return; }
+  if (!K.gps) return;
+  const d = SALONS.dernier;
+  if (!force && d && Date.now() - d.t < 120000 && metres(d.pos, K.gps) < 1500) return;
+  let l;
+  try { l = await rpc('salons_carte', { p_lat: K.gps.lat, p_lng: K.gps.lng, p_rayon_km: 30 }); } catch (e) { return; }
+  if (K.commande) return;
+  SALONS.dernier = { t: Date.now(), pos: { lat: K.gps.lat, lng: K.gps.lng } };
+  const vus = new Set();
+  (l || []).forEach(s => {
+    vus.add(s.id);
+    let m = SALONS.marques.get(s.id);
+    if (!m) { m = L.marker([s.lat, s.lng], { icon: repereSalon(s), zIndexOffset: 600 }).addTo(CARTE); m.on('click', () => ouvrirSalon(s.id)); SALONS.marques.set(s.id, m); }
+  });
+  SALONS.marques.forEach((m, id) => { if (!vus.has(id)) { m.remove(); SALONS.marques.delete(id); } });
+}
+SALONS.t = setInterval(() => salonsSurCarte(false), 8000);
+setTimeout(() => salonsSurCarte(true), 2500);
 </script>
 <!-- ===== Nywele · partie React (barre PWA : hors ligne, installation, mise à jour) ===== -->
 <style>
